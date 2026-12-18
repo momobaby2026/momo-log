@@ -284,10 +284,58 @@
       color: var(--muted);
     }
 
+    /* 篩選標籤列樣式 */
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .filter-chip {
+      border: 1px solid var(--border);
+      background: #faf7f2;
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .filter-chip.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    .filter-chip.health-chip.active {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #fff;
+    }
+
+    /* 固定高度內部捲動視窗，避免紀錄太多時網頁拉太長 */
     .log-list {
       display: flex;
       flex-direction: column;
       gap: 10px;
+      max-height: 380px;
+      overflow-y: auto;
+      padding-right: 4px;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .log-list::-webkit-scrollbar {
+      width: 5px;
+    }
+
+    .log-list::-webkit-scrollbar-thumb {
+      background: #d8cfc3;
+      border-radius: 999px;
     }
 
     .log-item {
@@ -431,8 +479,10 @@
 
     <section class="card">
       <div class="section-title">
-        <span>區間明細紀錄（可修正或刪除）</span>
+        <span>區間明細紀錄（可篩選給獸醫看 / 修正刪除）</span>
+        <span class="status-pill" id="filteredCountBadge">顯示 0 筆</span>
       </div>
+      <div class="filter-bar" id="filterBar"></div>
       <div class="log-list" id="logList"></div>
     </section>
   </div>
@@ -440,7 +490,7 @@
   <script>
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxnk8TEwDSWwkxULRsvjUaTZk5XsqHf-HVCzfz7GcqxdE8mQWlkiG_ON0yIl2hIY-09/exec";
     const CAT_NAME = "momoca";
-    const CAT_BIRTHDAY = "2017-03-25"; // 請確認已改成 momoca 真實生日
+    const CAT_BIRTHDAY = "2017-03-25";
 
     const HEALTH_KEYS = ["weight", "vomit", "cough", "unwell", "vet", "checkup"];
     const TYPE_META = {
@@ -456,7 +506,20 @@
       checkup: { label: "健檢", emoji: "🩺", isHealth: true,  unit: "次" }
     };
 
+    const FILTER_OPTIONS = [
+      { key: "all",        label: "全部",           isHealth: false },
+      { key: "health_all", label: "🩺 僅健康與體重", isHealth: true },
+      { key: "weight",     label: "⚖️ 體重",         isHealth: true },
+      { key: "vomit",      label: "🤮 吐吐",         isHealth: true },
+      { key: "cough",      label: "😿 咳嗽",         isHealth: true },
+      { key: "unwell",     label: "🤒 其他",         isHealth: true },
+      { key: "vet",        label: "🏥 就醫",         isHealth: true },
+      { key: "checkup",    label: "🩺 健檢",         isHealth: true },
+      { key: "daily_all",  label: "💧 日常作息",     isHealth: false }
+    ];
+
     let selectedType = "water";
+    let selectedFilter = "all";
     let allLogs = [];
     let editingId = null;
     let isBusy = false;
@@ -472,6 +535,8 @@
     const startDateInput = document.getElementById("startDateInput");
     const endDateInput = document.getElementById("endDateInput");
     const healthQueryList = document.getElementById("healthQueryList");
+    const filterBar = document.getElementById("filterBar");
+    const filteredCountBadge = document.getElementById("filteredCountBadge");
     const logList = document.getElementById("logList");
 
     function updateCatAge() {
@@ -702,6 +767,35 @@
       fetchLogsFromSheet();
     }
 
+    function applyFilterToLogs(rangeLogs, filterKey) {
+      if (filterKey === "all") return rangeLogs;
+      if (filterKey === "health_all") return rangeLogs.filter((item) => HEALTH_KEYS.includes(item.type));
+      if (filterKey === "daily_all") return rangeLogs.filter((item) => !HEALTH_KEYS.includes(item.type));
+      return rangeLogs.filter((item) => item.type === filterKey);
+    }
+
+    function renderFilterBar(rangeLogs) {
+      filterBar.innerHTML = FILTER_OPTIONS.map((opt) => {
+        const count = applyFilterToLogs(rangeLogs, opt.key).length;
+        const isActive = selectedFilter === opt.key;
+        return `
+          <button
+            type="button"
+            class="filter-chip${opt.isHealth ? " health-chip" : ""}${isActive ? " active" : ""}"
+            data-filter="${opt.key}"
+          >${opt.label} (${count})</button>
+        `;
+      }).join("");
+
+      filterBar.querySelectorAll(".filter-chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          selectedFilter = btn.dataset.filter;
+          editingId = null;
+          render();
+        });
+      });
+    }
+
     function renderHealthQuery(rangeLogs) {
       healthQueryList.innerHTML = HEALTH_KEYS.map((key) => {
         const meta = TYPE_META[key];
@@ -760,12 +854,15 @@
     }
 
     function renderLogs(start, end, rangeLogs) {
-      if (rangeLogs.length === 0) {
-        logList.innerHTML = `<div class="empty">${start} ～ ${end} 沒有紀錄</div>`;
+      const displayLogs = applyFilterToLogs(rangeLogs, selectedFilter);
+      filteredCountBadge.textContent = `顯示 ${displayLogs.length} 筆`;
+
+      if (displayLogs.length === 0) {
+        logList.innerHTML = `<div class="empty">${start} ～ ${end} 沒有符合此分類的紀錄</div>`;
         return;
       }
 
-      logList.innerHTML = rangeLogs.map((item) => {
+      logList.innerHTML = displayLogs.map((item) => {
         const meta = TYPE_META[item.type] || { label: item.type, emoji: "📝", isHealth: false, unit: "次" };
         const isEditing = editingId === item.id;
         const typeOptions = Object.keys(TYPE_META)
@@ -890,6 +987,7 @@
         .sort((a, b) => b.datetime.localeCompare(a.datetime));
 
       renderHealthQuery(rangeLogs);
+      renderFilterBar(rangeLogs);
       renderLogs(start, end, rangeLogs);
     }
 
