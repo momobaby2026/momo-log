@@ -61,12 +61,13 @@
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 999px;
-      padding: 5px 14px;
-      font-size: 0.88rem;
+      padding: 5px 12px;
+      font-size: 0.86rem;
       font-weight: 700;
       display: flex;
       align-items: center;
       gap: 6px;
+      flex-wrap: wrap;
     }
 
     .age-tag {
@@ -74,7 +75,15 @@
       background: var(--accent-soft);
       padding: 2px 8px;
       border-radius: 999px;
-      font-size: 0.8rem;
+      font-size: 0.78rem;
+    }
+
+    .weight-tag {
+      color: var(--health-text);
+      background: var(--health-soft);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.78rem;
     }
 
     .card {
@@ -358,6 +367,7 @@
       <div class="cat-badge">
         <span>主子：momoca</span>
         <span class="age-tag" id="catAgeDisplay">計算年齡中...</span>
+        <span class="weight-tag" id="catWeightDisplay">⚖️ -- kg</span>
       </div>
     </header>
 
@@ -428,11 +438,9 @@
   </div>
 
   <script>
-    // 1. 請把你的 Apps Script 部署網址貼在下面雙引號內
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxnk8TEwDSWwkxULRsvjUaTZk5XsqHf-HVCzfz7GcqxdE8mQWlkiG_ON0yIl2hIY-09/exec";
     const CAT_NAME = "momoca";
-    // 2. 請填入 momoca 的生日（格式：YYYY-MM-DD，例如 "2022-05-10"）
-    const CAT_BIRTHDAY = "2017-03-25";
+    const CAT_BIRTHDAY = "2017-03-25"; // 請確認已改成 momoca 真實生日
 
     const HEALTH_KEYS = ["weight", "vomit", "cough", "unwell", "vet", "checkup"];
     const TYPE_META = {
@@ -455,6 +463,7 @@
 
     const syncStatus = document.getElementById("syncStatus");
     const catAgeDisplay = document.getElementById("catAgeDisplay");
+    const catWeightDisplay = document.getElementById("catWeightDisplay");
     const countLabel = document.getElementById("countLabel");
     const countInput = document.getElementById("countInput");
     const timeInput = document.getElementById("timeInput");
@@ -489,15 +498,28 @@
       catAgeDisplay.textContent = `${years} 歲 ${months} 個月`;
     }
 
+    function updateLatestWeightBadge() {
+      const weightLogs = allLogs
+        .filter((x) => x.type === "weight")
+        .sort((a, b) => b.datetime.localeCompare(a.datetime));
+
+      if (weightLogs.length > 0) {
+        catWeightDisplay.textContent = `⚖️ ${weightLogs[0].count} kg`;
+      } else {
+        catWeightDisplay.textContent = "⚖️ 尚無體重";
+      }
+    }
+
     function updateInputModeByType(type) {
       if (type === "weight") {
         countLabel.textContent = "體重 (kg)";
         countInput.min = "0.1";
         countInput.max = "30";
         countInput.step = "0.01";
-        // 自動帶入最近一次紀錄的體重當作預設值（若無則預設 4.0）
-        const lastWeightLog = allLogs.find((x) => x.type === "weight");
-        countInput.value = lastWeightLog ? lastWeightLog.count : "4.0";
+        const weightLogs = allLogs
+          .filter((x) => x.type === "weight")
+          .sort((a, b) => b.datetime.localeCompare(a.datetime));
+        countInput.value = weightLogs.length > 0 ? weightLogs[0].count : "4.0";
       } else {
         countLabel.textContent = "次數";
         countInput.min = "1";
@@ -524,13 +546,13 @@
     function normalizeRecordDate(rawDate, rawDatetime) {
       const source = String(rawDate || rawDatetime || "").trim();
       if (!source) return "";
-      if (source.includes("T") && source.endsWith("Z")) {
-        const dt = new Date(source);
-        if (!isNaN(dt.getTime())) return getLocalDateValue(dt);
-      }
       const match = source.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
       if (match) {
         return `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}`;
+      }
+      const parsed = new Date(source);
+      if (!isNaN(parsed.getTime())) {
+        return getLocalDateValue(parsed);
       }
       return source.split("T")[0];
     }
@@ -538,11 +560,14 @@
     function normalizeRecordDatetime(rawDatetime, fallbackDate) {
       const source = String(rawDatetime || "").trim();
       if (!source) return fallbackDate ? `${fallbackDate}T00:00` : getLocalDatetimeValue();
-      if (source.includes("T") && source.endsWith("Z")) {
-        const dt = new Date(source);
-        if (!isNaN(dt.getTime())) return getLocalDatetimeValue(dt);
+      if (/^\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(source)) {
+        return source.replace(/\//g, "-").replace(" ", "T").slice(0, 16);
       }
-      return source.replace(/\//g, "-").replace(" ", "T").slice(0, 16);
+      const parsed = new Date(source);
+      if (!isNaN(parsed.getTime())) {
+        return getLocalDatetimeValue(parsed);
+      }
+      return source.slice(0, 16);
     }
 
     function normalizeDateRange(startStr, endStr) {
@@ -554,7 +579,7 @@
     }
 
     function isConfigured() {
-      return SCRIPT_URL.startsWith("https://script.google.com/macros/s/AKfycbxnk8TEwDSWwkxULRsvjUaTZk5XsqHf-HVCzfz7GcqxdE8mQWlkiG_ON0yIl2hIY-09/exec") && !SCRIPT_URL.includes("REPLACE_WITH_YOUR_DEPLOYMENT_ID");
+      return SCRIPT_URL.startsWith("https://google.com") && !SCRIPT_URL.includes("REPLACE_WITH_YOUR_DEPLOYMENT_ID");
     }
 
     async function fetchLogsFromSheet() {
@@ -575,7 +600,7 @@
           return {
             ...item,
             id: String(item.id || ""),
-            count: Number(item.count) || 1,
+            count: parseFloat(item.count) || 1,
             date: cleanDate,
             datetime: cleanDt,
             note: String(item.note || "")
@@ -694,7 +719,7 @@
             <div class="hq-card">
               <div class="hq-header">
                 <span>${meta.emoji} ${meta.label}</span>
-                <span>${latestWeight !== null ? `最新 ${latestWeight} kg` : "無紀錄"}</span>
+                <span>${latestWeight !== null ? `區間最新 ${latestWeight} kg` : "無紀錄"}</span>
               </div>
               ${
                 matching.length > 0
@@ -855,6 +880,7 @@
     }
 
     function render() {
+      updateLatestWeightBadge();
       const { start, end } = normalizeDateRange(startDateInput.value, endDateInput.value);
       startDateInput.value = start;
       endDateInput.value = end;
