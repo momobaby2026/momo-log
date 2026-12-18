@@ -579,7 +579,7 @@
     }
 
     function isConfigured() {
-      return SCRIPT_URL.startsWith("https://google.com") && !SCRIPT_URL.includes("REPLACE_WITH_YOUR_DEPLOYMENT_ID");
+      return SCRIPT_URL.startsWith("https://") && SCRIPT_URL.endsWith("/exec");
     }
 
     async function fetchLogsFromSheet() {
